@@ -69,8 +69,13 @@ class TransactionController extends ResourceController
     public function create()
     {
         $userId = $this->request->authUser['id'];
-        $data   = $this->request->getJSON(true);
+        $data   = $this->readPayload();
         $db     = \Config\Database::connect();
+
+        $error = $this->validatePayload($data, $db, $userId);
+        if ($error !== null) {
+            return $error;
+        }
 
         $db->transStart();
         $db->table('transactions')->insert([
@@ -86,18 +91,12 @@ class TransactionController extends ResourceController
         ]);
 
         $txId = $db->insertID();
-
-        if (!empty($data['items']) && is_array($data['items'])) {
-            foreach ($data['items'] as $item) {
-                $db->table('transaction_items')->insert([
-                    'transaction_id' => $txId,
-                    'item_name'      => $item['item_name'],
-                    'quantity'       => $item['quantity'] ?? 1,
-                    'price'          => $item['price'],
-                ]);
-            }
-        }
+        $this->saveItems($db, $txId, $data['items'] ?? []);
         $db->transComplete();
+
+        if ($db->transStatus() === false) {
+            return $this->failServerError('Transaksi gagal disimpan');
+        }
 
         return $this->respondCreated(['status' => true, 'message' => 'Transaksi berhasil disimpan']);
     }
@@ -105,8 +104,19 @@ class TransactionController extends ResourceController
     public function update($id = null)
     {
         $userId = $this->request->authUser['id'];
-        $data   = $this->request->getJSON(true);
+        $data   = $this->readPayload();
         $db     = \Config\Database::connect();
+
+        // Pastikan transaksi ini milik pengguna yang sedang login
+        $owned = $db->table('transactions')->where(['id' => $id, 'user_id' => $userId])->get()->getRowArray();
+        if (!$owned) {
+            return $this->failNotFound('Transaksi tidak ditemukan');
+        }
+
+        $error = $this->validatePayload($data, $db, $userId);
+        if ($error !== null) {
+            return $error;
+        }
 
         $db->transStart();
         $db->table('transactions')->where(['id' => $id, 'user_id' => $userId])->update([
@@ -120,17 +130,12 @@ class TransactionController extends ResourceController
         ]);
 
         $db->table('transaction_items')->where('transaction_id', $id)->delete();
-        if (!empty($data['items']) && is_array($data['items'])) {
-            foreach ($data['items'] as $item) {
-                $db->table('transaction_items')->insert([
-                    'transaction_id' => $id,
-                    'item_name'      => $item['item_name'],
-                    'quantity'       => $item['quantity'] ?? 1,
-                    'price'          => $item['price'],
-                ]);
-            }
-        }
+        $this->saveItems($db, $id, $data['items'] ?? []);
         $db->transComplete();
+
+        if ($db->transStatus() === false) {
+            return $this->failServerError('Transaksi gagal diperbarui');
+        }
 
         return $this->respond(['status' => true, 'message' => 'Transaksi berhasil diperbarui']);
     }
@@ -141,6 +146,77 @@ class TransactionController extends ResourceController
         $db     = \Config\Database::connect();
 
         $db->table('transactions')->where(['id' => $id, 'user_id' => $userId])->delete();
+        if ($db->affectedRows() === 0) {
+            return $this->failNotFound('Transaksi tidak ditemukan');
+        }
+
         return $this->respond(['status' => true, 'message' => 'Transaksi dihapus']);
+    }
+
+    /** Membaca body JSON; mengembalikan array kosong bila tidak valid. */
+    private function readPayload(): array
+    {
+        try {
+            $data = $this->request->getJSON(true);
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return is_array($data) ? $data : [];
+    }
+
+    /** Mengembalikan respons error (422) bila data tidak valid, atau null bila valid. */
+    private function validatePayload(array $data, $db, $userId)
+    {
+        $validation = \Config\Services::validation();
+        $validation->setRules([
+            'category_id'      => 'required|is_natural_no_zero',
+            'type'             => 'required|in_list[income,expense]',
+            'total_amount'     => 'required|numeric|greater_than[0]|less_than[10000000000000]',
+            'transaction_date' => 'required|valid_date[Y-m-d]',
+            'merchant_name'    => 'permit_empty|max_length[150]',
+            'notes'            => 'permit_empty|max_length[2000]',
+        ]);
+        if (!$validation->run($data)) {
+            return $this->failValidationErrors($validation->getErrors());
+        }
+
+        // Kategori harus ada dan boleh dipakai pengguna ini (bawaan atau miliknya)
+        $category = $db->table('categories')
+            ->where('id', $data['category_id'])
+            ->groupStart()->where('user_id IS NULL')->orWhere('user_id', $userId)->groupEnd()
+            ->get()->getRowArray();
+        if (!$category) {
+            return $this->failValidationErrors(['category_id' => 'Kategori tidak ditemukan']);
+        }
+
+        if (isset($data['items'])) {
+            if (!is_array($data['items'])) {
+                return $this->failValidationErrors(['items' => 'items harus berupa daftar']);
+            }
+            foreach ($data['items'] as $i => $item) {
+                $name  = is_array($item) ? trim((string) ($item['item_name'] ?? '')) : '';
+                $price = is_array($item) ? ($item['price'] ?? null) : null;
+                $qty   = is_array($item) ? ($item['quantity'] ?? 1) : 1;
+                if ($name === '' || strlen($name) > 150 || !is_numeric($price) || $price < 0
+                    || !is_numeric($qty) || (int) $qty < 1) {
+                    return $this->failValidationErrors(['items' => 'Rincian item nomor ' . ($i + 1) . ' tidak valid']);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function saveItems($db, $transactionId, array $items): void
+    {
+        foreach ($items as $item) {
+            $db->table('transaction_items')->insert([
+                'transaction_id' => $transactionId,
+                'item_name'      => trim($item['item_name']),
+                'quantity'       => (int) ($item['quantity'] ?? 1),
+                'price'          => $item['price'],
+            ]);
+        }
     }
 }
