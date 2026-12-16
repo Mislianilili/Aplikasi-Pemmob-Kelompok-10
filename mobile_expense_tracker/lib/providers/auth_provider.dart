@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,14 +63,16 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } on DioException catch (e) {
-      _errorMessage = e.response?.data['message'] ?? 'Gagal terhubung ke server';
+      _errorMessage =
+          e.response?.data['message'] ?? 'Gagal terhubung ke server';
       _isLoading = false;
       notifyListeners();
       return false;
     }
   }
 
-  Future<bool> register(String name, String email, String password, String confirmPassword) async {
+  Future<bool> register(
+      String name, String email, String password, String confirmPassword) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -92,10 +96,47 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } on DioException catch (e) {
-      _errorMessage = e.response?.data['message'] ?? 'Registrasi gagal, periksa inputan';
+      _errorMessage =
+          e.response?.data['message'] ?? 'Registrasi gagal, periksa inputan';
       _isLoading = false;
       notifyListeners();
       return false;
+    }
+  }
+
+  Future<String?> updateProfile({
+    required String name,
+    required String email,
+    File? avatarFile,
+  }) async {
+    try {
+      final Map<String, dynamic> formMap = {
+        'name': name,
+        'email': email,
+      };
+
+      if (avatarFile != null) {
+        formMap['avatar'] = await MultipartFile.fromFile(
+          avatarFile.path,
+          filename: avatarFile.path.split('/').last,
+        );
+      }
+
+      final formData = FormData.fromMap(formMap);
+      final response = await _api.dio.post('/profile/update', data: formData);
+
+      if (response.data['status'] == true && response.data['user'] != null) {
+        _user = Map<String, dynamic>.from(response.data['user']);
+        notifyListeners();
+        return null; // null berarti sukses
+      }
+
+      return response.data['message']?.toString() ?? 'Gagal memperbarui profil';
+    } on DioException catch (e) {
+      return e.response?.data['message']?.toString() ??
+          'Gagal terhubung ke server';
+    } catch (e) {
+      return 'Terjadi kesalahan: $e';
     }
   }
 
