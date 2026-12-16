@@ -8,7 +8,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], function ($routes)
     // Public Auth
     $routes->post('register', 'AuthController::register');
     $routes->post('login', 'AuthController::login');
-
+    $routes->post('profile/update', 'AuthController::updateProfile');
     // Protected Routes (Wajib Bearer Token)
     $routes->group('', ['filter' => 'auth_token'], function ($routes) {
         $routes->get('user', 'AuthController::user');
