@@ -1,3 +1,3 @@
 class ApiConfig {
-  static const String baseUrl = 'http://10.125.149.78:8080/api';
+  static const String baseUrl = 'https://models-optimization-facilitate-duncan.trycloudflare.com/api';
 }
