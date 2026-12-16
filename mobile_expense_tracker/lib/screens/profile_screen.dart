@@ -90,23 +90,40 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _showAbout(BuildContext context) {
-    showAboutDialog(
+    showDialog(
       context: context,
-      applicationName: 'Smart Expense Tracker',
-      applicationVersion: '1.0.0',
-      applicationIcon: const Icon(
-        Icons.account_balance_wallet_rounded,
-        size: 40,
-        color: _primary,
-      ),
-      applicationLegalese: 'Kelompok 10 - Pemrograman Mobile',
-      children: const [
-        SizedBox(height: 12),
-        Text(
-          'Aplikasi manajemen keuangan pribadi dengan kategori pengeluaran, '
-          'anggaran, dan pemindaian struk (OCR).',
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.account_balance_wallet_rounded, color: _primary),
+            SizedBox(width: 10),
+            Expanded(child: Text('Smart Expense Tracker')),
+          ],
         ),
-      ],
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Versi 1.0.0'),
+            SizedBox(height: 12),
+            Text(
+              'Aplikasi manajemen keuangan pribadi dengan kategori '
+              'pengeluaran, anggaran, dan pemindaian struk (OCR).',
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Kelompok 10 - Pemrograman Mobile',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
     );
   }
 
